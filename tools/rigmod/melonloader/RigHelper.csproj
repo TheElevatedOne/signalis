@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Not shipped. Keeps the test rig from earning achievements on the Steam account it has to run under. -->
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <OutputPath>$(MSBuildThisFileDirectory)bin/$(Configuration)/</OutputPath>
+    <AssemblyName>RigHelper</AssemblyName>
+    <RootNamespace>RigHelper</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup Condition="Exists('$(MelonDir)/MelonLoader/Managed/Assembly-CSharp.dll')">
+    <Reference Include="$(MelonDir)/MelonLoader/MelonLoader.dll" Private="false" />
+    <Reference Include="$(MelonDir)/MelonLoader/0Harmony.dll" Private="false" />
+    <Reference Include="$(MelonDir)/MelonLoader/Managed/Assembly-CSharp*.dll" Private="false" />
+    <Reference Include="$(MelonDir)/MelonLoader/Managed/UnityEngine*.dll" Private="false" />
+    <Reference Include="$(MelonDir)/MelonLoader/Managed/Il2Cpp*.dll" Private="false" />
+    <Reference Include="$(MelonDir)/MelonLoader/Managed/Unhollower*.dll" Private="false" />
+    <Reference Include="$(MelonDir)/MelonLoader/Managed/com.rlabrecque*.dll" Private="false" />
+  </ItemGroup>
+</Project>

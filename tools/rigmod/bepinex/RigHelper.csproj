@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Not shipped. Keeps the test rig from earning achievements on the Steam account it has to run under. -->
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <OutputPath>$(MSBuildThisFileDirectory)bin/$(Configuration)/</OutputPath>
+    <AssemblyName>RigHelper</AssemblyName>
+    <RootNamespace>RigHelper</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.*" IncludeAssets="compile" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('$(InteropDir)')">
+    <Reference Include="$(InteropDir)/*.dll" Private="false" />
+  </ItemGroup>
+
+</Project>
