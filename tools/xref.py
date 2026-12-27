@@ -5,7 +5,7 @@ RIP-relative references."""
 import bisect, os, struct, sys
 import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-p = open(os.path.join(ROOT, ".rig/game/GameAssembly.dll"), "rb").read()
+p = open(os.path.join(ROOT, ".rig/game-melon/GameAssembly.dll"), "rb").read()
 pe = struct.unpack_from("<I", p, 0x3c)[0]; n = struct.unpack_from("<H", p, pe + 6)[0]
 sec = pe + 24 + struct.unpack_from("<H", p, pe + 20)[0]
 targets, where = [], []

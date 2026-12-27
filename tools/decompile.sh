@@ -12,7 +12,7 @@ dll=GameAssembly.dll types=$ROOT/.tools/types sym=$ROOT/.claude/sym/gameassembly
 [ "${1:-}" = --unity ] && { shift; dll=UnityPlayer.dll types=- sym=$ROOT/.claude/sym/unityplayer.sym; }
 if [ "${1:-}" = --import ]; then
     mkdir -p "$ROOT/ghidra-project"
-    exec "$GHIDRA/support/analyzeHeadless" "$ROOT/ghidra-project" Signalis -import "$ROOT/.rig/game/GameAssembly.dll" "$ROOT/.rig/game/UnityPlayer.dll" -noanalysis
+    exec "$GHIDRA/support/analyzeHeadless" "$ROOT/ghidra-project" Signalis -import "$ROOT/.rig/game-melon/GameAssembly.dll" "$ROOT/.rig/game-melon/UnityPlayer.dll" -noanalysis
 fi
 rvas=()
 for want in "$@"; do

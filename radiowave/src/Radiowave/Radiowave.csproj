@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Target, language and the references to MelonLoader and the game come from ../../../Directory.Build.props. -->
+  <PropertyGroup>
+    <AssemblyName>Radiowave</AssemblyName>
+    <RootNamespace>Radiowave</RootNamespace>
+    <OutputPath>$(MSBuildThisFileDirectory)../../bin/$(Configuration)/</OutputPath>
+  </PropertyGroup>
+  <!-- Menu Module is a mod of its own that has to be installed too; its DLL is not copied here. -->
+  <ItemGroup>
+    <ProjectReference Include="../../../menu-module/src/MenuModule/MenuModule.csproj" Private="false" />
+  </ItemGroup>
+</Project>

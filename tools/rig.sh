@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Test rig. Runs a private copy of SIGNALIS with the freshly built mod, without touching the installed game, its
-# Proton prefix, its saves or the desktop: the game gets its own directory (a reflink copy, saves included), its own
-# prefix, no sound device and an offscreen gamescope. The Steam client must be running (the game's DRM asks it), and
-# Steam shows the game as running during a test.
+# Test rig. Runs a private copy of SIGNALIS with MelonLoader and the freshly built mods, without touching the
+# installed game, its Proton prefix, its saves or the desktop: the game gets its own directory (a reflink copy, saves
+# included), its own prefix, no sound device and an offscreen gamescope. The Steam client must be running (the game's
+# DRM asks it), and Steam shows the game as running during a test.
 #
 #   tools/rig.sh run    [options]      start, wait until the test mode is done, stop, collect the results
 #   tools/rig.sh start  [options]      only start
@@ -13,13 +13,13 @@
 #   tools/rig.sh status | pid | setup [--refresh]
 #
 # Options:
-#   --loader NAME     bepinex (default) or melonloader: which version of the mod, in which copy of the game
-#   --bare            no mod, only the loader (the first launch, which generates the game's assemblies:
-#                     BepInEx/interop or MelonLoader/Managed)
+#   --mods "DIR ..."  the mods to build and install (directories of this repo; default: all of them)
+#   --bare            no mods, only MelonLoader (the first launch, which generates MelonLoader/Managed)
 #   --size WxH        resolution (default 1920x1080)
-#   --test NAME       test mode of the mod (Test.Mode in its config); results in radiowavetest/results.txt
+#   --test MOD:NAME   test mode of one mod (Mode in its [<Name>_Test] preferences); results in
+#                     UserData/<name>test/results.txt of the rig's game copy
 #   --save DIR        use the save folder DIR instead of the snapshot of the real one
-#   --set Section.Key=Value    entry of the mod's config; can be repeated
+#   --set MOD:Section.Key=Value    entry of a mod's preferences; can be repeated
 #   --env K=V         environment variable for the game; can be repeated
 #   --args "..."      command line arguments for the game
 #   --window          a window on workspace 9 instead of the offscreen gamescope
@@ -27,63 +27,62 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-RIG=${RADIOWAVE_RIG:-$ROOT/.rig}
+RIG=${SIGNALIS_RIG:-$ROOT/.rig}
 STEAM=$HOME/.local/share/Steam
 GAME=${GAME_DIR:-$STEAM/steamapps/common/SIGNALIS}
-PROTON=${RADIOWAVE_PROTON:-$STEAM/compatibilitytools.d/GE-Proton11_11}
-# An unpacked BepInEx 6 IL2CPP build (BepInEx/core, dotnet, winhttp.dll, doorstop_config.ini, .doorstop_version).
-BEPINEX_SRC=${BEPINEX_SRC:-$STEAM/steamapps/common/Sable}
+PROTON=${SIGNALIS_PROTON:-$STEAM/compatibilitytools.d/GE-Proton11_11}
 DATA=drive_c/users/steamuser/AppData/LocalLow/rose-engine/SIGNALIS
-WORKSPACE=${RADIOWAVE_WORKSPACE:-9}
+WORKSPACE=${SIGNALIS_WORKSPACE:-9}
 APPID=1262350
 RUNTIME=$STEAM/steamapps/common/SteamLinuxRuntime_4
 # An unpacked MelonLoader for the game (MelonLoader/ and version.dll): Thunderstore's MelonLoader_Signalis pack.
 MELON_SRC=${MELON_SRC:-$ROOT/.tools/melon/pack}
 OUT=$RIG/out
-
-# use_loader NAME: where that version's copy of the game, its mod folder, config, log and test results are.
-use_loader() {
-    LOADER=$1
-    case $LOADER in
-        bepinex)
-            G=$RIG/game; MODS=$G/BepInEx/plugins; ASSEMBLIES=$G/BepInEx/interop
-            CFG=$G/BepInEx/config/com.elevated.radiowave.cfg; LOG=$G/BepInEx/LogOutput.log
-            RESULTS=$G/BepInEx/radiowavetest/results.txt; OVERRIDE=winhttp ;;
-        melonloader)
-            G=$RIG/game-melon; MODS=$G/Mods; ASSEMBLIES=$G/MelonLoader/Managed/Assembly-CSharp.dll
-            CFG=$G/UserData/Radiowave.cfg; LOG=$G/MelonLoader/Latest.log
-            RESULTS=$G/UserData/radiowavetest/results.txt; OVERRIDE=version ;;
-        *) echo "rig: unknown loader $LOADER" >&2; exit 1 ;;
-    esac
-}
-use_loader "$(cat "$RIG/loader" 2>/dev/null || echo bepinex)"
+# The rig's copy of the game, and what MelonLoader keeps in it.
+G=$RIG/game-melon
+MODS=$G/Mods
+USERDATA=$G/UserData
+LOG=$G/MelonLoader/Latest.log
 
 die() { echo "rig: $*" >&2; exit 1; }
+
+# The mods of this repo: every directory with a thunderstore.conf.
+all_mods() {
+    local f
+    for f in "$ROOT"/*/thunderstore.conf; do [ -f "$f" ] && basename "$(dirname "$f")"; done
+    return 0
+}
+
+# mod_name DIR: the mod's name (NAME in its thunderstore.conf), which is also the name of its DLL and preferences.
+mod_name() {
+    [ -f "$ROOT/$1/thunderstore.conf" ] || die "no mod in $ROOT/$1"
+    sed -n 's/^NAME=//p' "$ROOT/$1/thunderstore.conf"
+}
+
+# results DIR: where that mod's test mode writes.
+results() {
+    local name
+    name=$(mod_name "$1")
+    echo "$USERDATA/${name,,}test/results.txt"
+}
+
+# The results file of the run's test, if it has one.
+run_results() { sed -n 's/^results=//p' "$RIG/run.info" 2>/dev/null; }
 
 setup() {
     mkdir -p "$RIG" "$OUT"
     if [ "${1:-}" = --refresh ] || ! cmp -s "$GAME/GameAssembly.dll" "$G/GameAssembly.dll"; then
-        echo "copying the game ($LOADER)"
-        # (The Unity libraries BepInEx downloads belong to the engine version, not to the game build: kept.)
-        rm -rf "${RIG:?}/keep"; mkdir -p "$RIG/keep"
-        [ -d "$G/BepInEx/unity-libs" ] && mv "$G/BepInEx/unity-libs" "$RIG/keep/"
+        echo "copying the game"
+        [ -f "$MELON_SRC/version.dll" ] || die "no MelonLoader in $MELON_SRC"
         rm -rf "${G:?}"
         mkdir -p "$G"
-        # Reflinks: the copy takes no space, and nothing written in the rig reaches the installed game.
+        # Reflinks: the copy takes no space, and nothing written in the rig reaches the installed game. Whatever mod
+        # loader the installed game has stays out of the copy.
         local f
         for f in "$GAME"/*; do
             case $(basename "$f") in BepInEx|dotnet|winhttp.dll|doorstop_config.ini|MelonLoader|Mods|Plugins|UserData|UserLibs|version.dll) ;; *) cp -a --reflink=auto "$f" "$G/" ;; esac
         done
-        if [ "$LOADER" = bepinex ]; then
-            mkdir -p "$G/BepInEx"
-            cp -a --reflink=auto "$BEPINEX_SRC/BepInEx/core" "$G/BepInEx/"
-            cp -a --reflink=auto "$BEPINEX_SRC/dotnet" "$BEPINEX_SRC/winhttp.dll" "$BEPINEX_SRC/doorstop_config.ini" "$BEPINEX_SRC/.doorstop_version" "$G/"
-            [ -d "$RIG/keep/unity-libs" ] && mv "$RIG/keep/unity-libs" "$G/BepInEx/"
-        else
-            [ -f "$MELON_SRC/version.dll" ] || die "no MelonLoader in $MELON_SRC"
-            cp -a --reflink=auto "$MELON_SRC/MelonLoader" "$MELON_SRC/version.dll" "$G/"
-        fi
-        rm -rf "${RIG:?}/keep"
+        cp -a --reflink=auto "$MELON_SRC/MelonLoader" "$MELON_SRC/version.dll" "$G/"
     fi
     if [ "${1:-}" = --refresh ] || [ ! -d "$RIG/snapshot" ]; then
         rm -rf "${RIG:?}/snapshot"
@@ -114,18 +113,20 @@ prepare_save() {
     done
 }
 
-# set_config Section.Key=Value: an entry of the mod's config, in the loader's own format (both loaders read the entry
-# when the mod binds it and write the rest of the file themselves).
+# set_config MOD:Section.Key=Value: an entry of a mod's preferences (UserData/<Name>.cfg, TOML). The table of the
+# section General is "<Name>", the others are "<Name>_<Section>". MelonLoader reads the entry when the mod creates it
+# and writes the rest of the file itself.
 set_config() {
-    mkdir -p "$(dirname "$CFG")"
-    python3 -I - "$CFG" "$LOADER" "$1" <<'EOF'
+    local mod=${1%%:*} name
+    [ "$mod" != "$1" ] || die "--set and --test want MOD:..., got '$1'"
+    name=$(mod_name "$mod")
+    mkdir -p "$USERDATA"
+    python3 -I - "$USERDATA/$name.cfg" "$name" "${1#*:}" <<'EOF'
 import os, re, sys
-path, loader, spec = sys.argv[1:]
+path, mod, spec = sys.argv[1:]
 name, value = spec.split("=", 1); section, key = name.split(".", 1)
-if loader == "melonloader":
-    # TOML: one table per section; General is the table "Radiowave", the others "Radiowave_<Section>".
-    section = "Radiowave" if section == "General" else "Radiowave_" + section
-    if not re.fullmatch(r"-?\d+(\.\d+)?|true|false", value): value = '"%s"' % value
+section = mod if section == "General" else mod + "_" + section
+if not re.fullmatch(r"-?\d+(\.\d+)?|true|false", value): value = '"%s"' % value
 lines = open(path).read().splitlines() if os.path.exists(path) else []
 head = "[%s]" % section
 if head not in lines: lines += [head, ""]
@@ -148,28 +149,25 @@ game_pid() {
     return 1
 }
 
-# Builds this loader's version of the mod (and the rig helper) into the rig's mod folder.
-build_mod() {
+# build_mods DIR...: builds the mods (and the rig helper) into the rig's Mods folder.
+build_mods() {
+    local mod
     rm -rf "${MODS:?}"; mkdir -p "$MODS"
-    [ -n "$bare" ] && return 0
-    [ -e "$ASSEMBLIES" ] || die "no generated game assemblies yet: tools/rig.sh run --loader $LOADER --bare first"
-    if [ "$LOADER" = bepinex ]; then
-        make -s -C "$ROOT" install GAME_DIR="$G" > "$OUT/build.log" 2>&1 || { grep -m15 'error' "$OUT/build.log"; die "the plugin does not build"; }
-        dotnet build "$ROOT/tools/rigmod/bepinex/RigHelper.csproj" -c Release -p:GameDir="$G" > "$OUT/build-rig.log" 2>&1 || { grep -m15 'error' "$OUT/build-rig.log"; die "the rig helper does not build"; }
-        cp "$ROOT/tools/rigmod/bepinex/bin/Release/RigHelper.dll" "$MODS/"
-    else
-        make -s -C "$ROOT" install-melonloader MELON_DIR="$G" > "$OUT/build.log" 2>&1 || { grep -m15 'error' "$OUT/build.log"; die "the mod does not build"; }
-        dotnet build "$ROOT/tools/rigmod/melonloader/RigHelper.csproj" -c Release -p:MelonDir="$G" > "$OUT/build-rig.log" 2>&1 || { grep -m15 'error' "$OUT/build-rig.log"; die "the rig helper does not build"; }
-        cp "$ROOT/tools/rigmod/melonloader/bin/Release/RigHelper.dll" "$MODS/"
-    fi
+    [ $# -gt 0 ] || return 0
+    [ -f "$G/MelonLoader/Managed/Assembly-CSharp.dll" ] || die "no generated game assemblies yet: tools/rig.sh run --bare first"
+    for mod in "$@"; do
+        make -s -C "$ROOT/$mod" install MELON_DIR="$G" > "$OUT/build-$mod.log" 2>&1 || { grep -m15 'error' "$OUT/build-$mod.log"; die "$mod does not build"; }
+    done
+    dotnet build "$ROOT/tools/rigmod/RigHelper.csproj" -c Release -p:MelonDir="$G" > "$OUT/build-rig.log" 2>&1 || { grep -m15 'error' "$OUT/build-rig.log"; die "the rig helper does not build"; }
+    cp "$ROOT/tools/rigmod/bin/Release/RigHelper.dll" "$MODS/"
 }
 
 start() {
-    local width=1920 height=1080 loader=bepinex bare= test= save= label=run seconds=600 window= args=
+    local width=1920 height=1080 bare= test= save= label=run seconds=600 window= args= mods= results=
     local -a sets=() env=()
     while [ $# -gt 0 ]; do
         case $1 in
-            --loader) loader=$2; shift ;;
+            --mods) mods=$2; shift ;;
             --bare) bare=1 ;;
             --size) width=${2%x*}; height=${2#*x}; shift ;;
             --test) test=$2; shift ;;
@@ -187,23 +185,23 @@ start() {
     [ -f "$RIG/run.pid" ] && die "a run is active; tools/rig.sh stop"
     pgrep -x steam > /dev/null || die "the Steam client is not running"
 
-    mkdir -p "$RIG"
-    echo "$loader" > "$RIG/loader"
-    use_loader "$loader"
     setup
-    build_mod
-    rm -rf "$(dirname "$RESULTS")" "$LOG" "$CFG"
-    if [ "$LOADER" = bepinex ]; then
-        rm -rf "$G/BepInEx/config" "$G/BepInEx/ErrorLog.log"
-        mkdir -p "$G/BepInEx/config"
-        # (BepInEx fills in the rest of its config.)
-        printf '[Logging.Console]\n\nEnabled = false\n\n[Logging.Disk]\n\nInstantFlushing = true\n\nLogLevels = All\n' > "$G/BepInEx/config/BepInEx.cfg"
-    else
-        # No console window and no splash screen: there is no desktop to put them on.
-        args="--melonloader.hideconsole --melonloader.disablestartscreen $args"
+    [ -n "$mods" ] || mods=$(all_mods)
+    [ -z "$bare" ] || mods=
+    # shellcheck disable=SC2086
+    build_mods $mods
+    local mod name s
+    for mod in $(all_mods); do
+        name=$(mod_name "$mod")
+        rm -rf "$USERDATA/${name,,}test" "$USERDATA/$name.cfg"
+    done
+    rm -f "$LOG"
+    # No console window and no splash screen: there is no desktop to put them on.
+    args="--melonloader.hideconsole --melonloader.disablestartscreen $args"
+    if [ -n "$test" ]; then
+        set_config "${test%%:*}:Test.Mode=${test#*:}"
+        results=$(results "${test%%:*}")
     fi
-    local s
-    [ -n "$test" ] && set_config "Test.Mode=$test"
     for s in "${sets[@]}"; do set_config "$s"; done
     prepare_prefix
     prepare_save "${save:-$RIG/snapshot}" "$width" "$height"
@@ -217,9 +215,9 @@ start() {
         echo "export WINEPREFIX='$RIG/pfx' STEAM_COMPAT_DATA_PATH='$RIG/pfx' STEAM_COMPAT_CLIENT_INSTALL_PATH='$STEAM'"
         echo "export STEAM_COMPAT_INSTALL_PATH='$G' STEAM_COMPAT_LIBRARY_PATHS='$RIG' STEAM_COMPAT_TOOL_PATHS='$PROTON:$RUNTIME'"
         echo "export SteamAppId=$APPID SteamGameId=$APPID STEAM_COMPAT_APP_ID=$APPID"
-        # No sound driver, so the game has no sound device at all. (A silent sink isn't enough: programs like
-        # EasyEffects move every stream to their own sink.)
-        echo "export WINEDLLOVERRIDES='$OVERRIDE=n,b;winepulse.drv,winealsa.drv,wineoss.drv=d'"
+        # MelonLoader's version.dll instead of Wine's. No sound driver, so the game has no sound device at all. (A
+        # silent sink isn't enough: programs like EasyEffects move every stream to their own sink.)
+        echo "export WINEDLLOVERRIDES='version=n,b;winepulse.drv,winealsa.drv,wineoss.drv=d'"
         local pair
         for pair in "${env[@]}"; do echo "export ${pair%%=*}='${pair#*=}'"; done
         echo "echo \"\${DISPLAY:-} \${GAMESCOPE_WAYLAND_DISPLAY:-}\" > '$OUT/display'"
@@ -228,7 +226,7 @@ start() {
     } > "$RIG/launch.sh"
     chmod +x "$RIG/launch.sh"
 
-    printf 'label=%s\nloader=%s\nstarted=%s\nlimit=%s\ntest=%s\n' "$label" "$LOADER" "$(date +%Y%m%d-%H%M%S)" "$seconds" "$test" > "$RIG/run.info"
+    printf 'label=%s\nmods=%s\nstarted=%s\nlimit=%s\ntest=%s\nresults=%s\n' "$label" "$(echo $mods)" "$(date +%Y%m%d-%H%M%S)" "$seconds" "$test" "$results" > "$RIG/run.info"
     if [ -n "$window" ]; then
         hyprctl dispatch "hl.dsp.exec_cmd(\"$RIG/launch.sh\", { workspace = \"$WORKSPACE silent\" })" >/dev/null
         echo window > "$RIG/run.pid"
@@ -242,14 +240,16 @@ start() {
     return 0
 }
 
-# hands: real keyboard and mouse input for the test mode: runs xdotool for every line "@x ARGS" it writes to its
-# results, and takes a screenshot for every line "@shot NAME".
+# The test's hands: lines in the results file that start with "@x " are xdotool arguments (key presses, mouse), "@shot
+# NAME" takes a screenshot. So a test can use the real keyboard and mouse path of the game.
 hands() {
-    local line
-    while [ -f "$RIG/run.pid" ] && [ ! -f "$RESULTS" ]; do sleep 0.5; done
-    [ -f "$RESULTS" ] || return 0
-    tail -n +1 -F --pid="$(game_pid || echo 1)" "$RESULTS" 2>/dev/null | while read -r line; do
-        line=${line%$'\r'}      # (the plugin writes Windows line ends; xdotool would type them)
+    local line results
+    results=$(run_results)
+    [ -n "$results" ] || return 0
+    while [ -f "$RIG/run.pid" ] && [ ! -f "$results" ]; do sleep 0.5; done
+    [ -f "$results" ] || return 0
+    tail -n +1 -F --pid="$(game_pid || echo 1)" "$results" 2>/dev/null | while read -r line; do
+        line=${line%$'\r'}      # (the mod writes Windows line ends; xdotool would type them)
         case $line in
             "@x "*) eval "DISPLAY='$(display 1)' xdotool ${line#@x }" ;;
             "@shot "*) GAMESCOPE_WAYLAND_DISPLAY=$(display 2) gamescopectl screenshot "$OUT/${line#@shot }.png" >/dev/null ;;
@@ -279,18 +279,19 @@ for s in json.load(sys.stdin):
 }
 
 wait_done() {
-    local limit=${1:-600} i seen=
+    local limit=${1:-600} i seen= results
+    results=$(run_results)
     for ((i = 0; i < limit; i += 2)); do
         sleep 2
         [ -f "$RIG/run.pid" ] || { echo "stopped"; return; }
         if game_pid > /dev/null; then seen=1; elif [ -n "$seen" ]; then echo "game exited"; return; elif [ $i -gt 120 ]; then echo "the game did not start"; return; fi
-        grep -q '^DONE' "$RESULTS" 2>/dev/null && { echo "test done"; return; }
+        [ -n "$results" ] && grep -q '^DONE' "$results" 2>/dev/null && { echo "test done"; return; }
     done
     echo "time limit"
 }
 
 stop() {
-    local pid out label started
+    local pid out label started d
     # Only this prefix's processes.
     WINEPREFIX=$RIG/pfx "$PROTON/files/bin/wineserver" -k 2>/dev/null || true
     pid=$(cat "$RIG/run.pid" 2>/dev/null || true)
@@ -304,9 +305,8 @@ stop() {
     out=$RIG/runs/$started-$label
     mkdir -p "$out"
     mv "$OUT"/*.png "$out/" 2>/dev/null || true
-    cp "$OUT/gamescope.log" "$LOG" "$G/BepInEx/ErrorLog.log" "$RIG/pfx/$DATA/Player.log" "$RIG/run.info" "$out/" 2>/dev/null || true
-    cp -r "$(dirname "$RESULTS")"/. "$out/" 2>/dev/null || true
-    cp "$CFG" "$out/" 2>/dev/null || true
+    cp "$OUT/gamescope.log" "$LOG" "$RIG/pfx/$DATA/Player.log" "$RIG/run.info" "$USERDATA"/*.cfg "$out/" 2>/dev/null || true
+    for d in "$USERDATA"/*test; do [ -d "$d" ] && cp -r "$d" "$out/"; done
     [ -f "$RIG/sound-guard.txt" ] && cat "$RIG/sound-guard.txt"
     rm -f "$RIG/run.info"
     ln -sfn "$out" "$RIG/last"
@@ -315,7 +315,6 @@ stop() {
 
 display() { cut -d' ' -f"$1" "$OUT/display" 2>/dev/null; }
 
-# (A function, so that bash has read the whole file before it starts: it can be edited while a run is active.)
 main() {
     case ${1:-} in
         setup) shift; setup "$@"; prepare_prefix ;;

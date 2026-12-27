@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Not shipped. Keeps the test rig from earning achievements on the Steam account it has to run under. -->
+  <PropertyGroup>
+    <OutputPath>$(MSBuildThisFileDirectory)bin/$(Configuration)/</OutputPath>
+    <AssemblyName>RigHelper</AssemblyName>
+    <RootNamespace>RigHelper</RootNamespace>
+  </PropertyGroup>
+</Project>

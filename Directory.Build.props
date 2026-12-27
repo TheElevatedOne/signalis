@@ -1,24 +1,39 @@
 <Project>
   <!--
-    Shared settings and reference paths of both versions (src/BepInEx, src/MelonLoader). Override on the command
-    line / via the Makefile, e.g.
-      dotnet build src/BepInEx -p:GameDir="/path/to/SIGNALIS"
-      dotnet build src/MelonLoader -p:MelonDir="/path/to/a game folder or profile with MelonLoader"
-    The game's types only exist after the loader has run the game once: BepInEx generates BepInEx/interop,
-    MelonLoader generates MelonLoader/Managed.
+    Shared by every project of the repo (the mods and tools/rigmod): MelonLoader 0.5 mods for SIGNALIS.
+    Override on the command line / via the Makefiles, e.g.
+      dotnet build menu-module/src/MenuModule -p:MelonDir="/path/to/a game folder or profile with MelonLoader"
+    The game's types only exist after MelonLoader has started the game once: it generates MelonLoader/Managed.
   -->
   <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
-    <DebugType>portable</DebugType>
+    <DebugType>none</DebugType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NoWarn>$(NoWarn);NU1603</NoWarn>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <Version>0.1.0</Version>
     <GameDir Condition="'$(GameDir)' == ''">$(HOME)/.local/share/Steam/steamapps/common/SIGNALIS</GameDir>
-    <BepInExDir>$(GameDir)/BepInEx</BepInExDir>
-    <InteropDir>$(BepInExDir)/interop</InteropDir>
-    <PluginsDir>$(BepInExDir)/plugins</PluginsDir>
     <MelonDir Condition="'$(MelonDir)' == ''">$(GameDir)</MelonDir>
+    <MelonManaged>$(MelonDir)/MelonLoader/Managed</MelonManaged>
   </PropertyGroup>
+  <!-- A mod's version is the one in its Info.cs (tools/package.sh checks thunderstore.conf and the changelog against it). -->
+  <PropertyGroup Condition="Exists('$(MSBuildProjectDirectory)/Info.cs')">
+    <Version>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/Info.cs')), 'Version = "([0-9.]+)"').Groups[1].Value)</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+  <!-- MelonLoader itself, and the game's assemblies that it generates on the first launch. -->
+  <ItemGroup Condition="Exists('$(MelonManaged)/Assembly-CSharp.dll')">
+    <Reference Include="$(MelonDir)/MelonLoader/MelonLoader.dll" Private="false" />
+    <Reference Include="$(MelonDir)/MelonLoader/0Harmony.dll" Private="false" />
+    <Reference Include="$(MelonManaged)/Assembly-CSharp*.dll" Private="false" />
+    <Reference Include="$(MelonManaged)/UnityEngine*.dll" Private="false" />
+    <Reference Include="$(MelonManaged)/Il2Cpp*.dll" Private="false" />
+    <Reference Include="$(MelonManaged)/Unhollower*.dll" Private="false" />
+    <Reference Include="$(MelonManaged)/com.rlabrecque*.dll" Private="false" />
+    <Reference Include="$(MelonManaged)/Rewired*.dll" Private="false" />
+  </ItemGroup>
 </Project>

@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>MenuModule</AssemblyName>
+    <RootNamespace>MenuModule</RootNamespace>
+    <OutputPath>$(MSBuildThisFileDirectory)../../bin/$(Configuration)/</OutputPath>
+  </PropertyGroup>
+</Project>
